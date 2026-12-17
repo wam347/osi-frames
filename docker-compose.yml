@@ -1,6 +1,8 @@
 services:
   osi-frames:
     build: .
+    image: osi-frames:latest
+    pull_policy: build
     container_name: osi-frames
     ports:
       - "3020:3000"

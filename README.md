@@ -14,7 +14,8 @@ Weitere Schüler werden zusätzliche Clients (bis 14).
 - Level 1: Schichten öffnen + Ziel wählen. Level 2: zusätzlich Felder ausfüllen. Level 3: zusätzlich ARP und TCP-Handshake.
 
 ## Start
-- Docker: `docker compose up -d --build` → http://<NAS-IP>:3020
+- Portainer-Stack aus Git (dieses Repo, Compose-Datei `docker-compose.yml`): baut das Image bei jedem Deploy neu → http://SERVER:3020
+- Docker von Hand: `docker compose up -d --build`
 - Lokal: `npm install && npm start` → http://localhost:3000
 - Test (Logik): `node test.js`
 
