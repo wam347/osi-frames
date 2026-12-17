@@ -10,7 +10,7 @@ const TXD = {
   HTTP: { srv: 'WEB', n: 2, name: 'HTTP – Webseite abrufen' }
 };
 const TXS = { 1: ['DNS', 'HTTP'], 2: ['DNS', 'HTTP'], 3: ['ARP', 'DNS', 'TCP', 'HTTP'] };
-const L7OPT = ['www.beispiel.de = 172.16.0.80', 'www.beispiel.de = 172.16.0.53', 'www.beispiel.de = 192.168.1.1', 'NXDOMAIN (Name unbekannt)'];
+const L7OPT = ['www.beispiel.de = 172.16.0.80', 'www.beispiel.de = 172.16.0.53', 'www.beispiel.de = 192.168.1.1', 'NXDOMAIN'];
 const pad = n => String(n).padStart(2, '0');
 const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -56,7 +56,7 @@ function mk(r, tx, leg, c) {
   const f = { tx, leg, owner: c.id, opened: 1, from: null, l4: null, l7: null };
   if (tx === 'ARP') {
     f.l2 = { src: fromC ? c.mac : hm(s), dst: fromC ? BC : c.mac, type: 'ARP' };
-    f.l3 = fromC ? { info: 'Wer hat ' + hi(s) + '? (Absender ' + c.ip + ')' } : { info: hi(s) + ' ist bei:', mac: hm(s) };
+    f.l3 = fromC ? { info: 'Who has ' + hi(s) + '? Tell ' + c.ip } : { info: hi(s) + ' is at', mac: hm(s) };
     return f;
   }
   const a = fromC ? c : s, b = fromC ? s : c, udp = tx === 'DNS';
@@ -64,8 +64,8 @@ function mk(r, tx, leg, c) {
   f.l3 = { src: a.ip, dst: b.ip, ttl: 64, proto: udp ? 'UDP' : 'TCP' };
   f.l4 = { src: fromC ? c.port : s.port, dst: fromC ? s.port : c.port };
   if (!udp) f.l4.flags = tx === 'TCP' ? ['SYN', 'SYN, ACK', 'ACK'][leg] : 'PSH, ACK';
-  if (tx === 'DNS') f.l7 = fromC ? 'Frage: A-Record von www.beispiel.de' : 'www.beispiel.de = ' + r.devs.WEB.ip;
-  if (tx === 'HTTP') f.l7 = fromC ? 'GET /index.html HTTP/1.1' : '200 OK – Willkommen auf www.beispiel.de';
+  if (tx === 'DNS') f.l7 = fromC ? 'Query: A www.beispiel.de' : 'www.beispiel.de = ' + r.devs.WEB.ip;
+  if (tx === 'HTTP') f.l7 = fromC ? 'GET /index.html HTTP/1.1' : 'HTTP/1.1 200 OK – index.html';
   return f;
 }
 function ekeys(f) {
@@ -102,12 +102,13 @@ function expOf(r, d) {
 }
 
 // ---------- Aktionen ----------
+// Meldungen sind Objekte { k: Schlüssel, … } – der Browser übersetzt sie.
 function drop(r, d, f, why) {
-  r.log.push('✘ ' + d.n + ': ' + why + ' – Frame (' + f.tx + ') geht verloren.');
+  r.log.push({ k: 'drop', dev: d.n, tx: f.tx, why });
   r.errors.push({ dev: d.n, tx: f.tx, why });
   for (const x of Object.values(r.devs)) x.inbox = x.inbox.filter(y => !(y.owner === f.owner && y.tx === f.tx));
   const o = r.devs[f.owner]; o.todo = { tx: f.tx, leg: 0 };
-  r.log.push('⏱ ' + o.n + ': Zeitüberschreitung – ' + TXD[f.tx].name + ' muss neu gesendet werden.');
+  r.log.push({ k: 'timeout', dev: o.n, tx: f.tx });
 }
 function deliver(r, to, f, from) {
   const t = r.devs[to];
@@ -117,29 +118,29 @@ function deliver(r, to, f, from) {
 function advance(r, c) {
   c.ti++;
   const list = TXS[r.level];
-  if (c.ti >= list.length) { c.done = true; c.todo = null; r.log.push('🏁 ' + c.n + ' hat alle Aufgaben geschafft!'); }
+  if (c.ti >= list.length) { c.done = true; c.todo = null; r.log.push({ k: 'cdone', dev: c.n }); }
   else c.todo = { tx: list[c.ti], leg: 0 };
-  if (Object.values(r.devs).filter(x => x.t === 'client').every(x => x.done)) { r.phase = 'done'; r.log.push('🎉 Alle Clients sind fertig!'); }
+  if (Object.values(r.devs).filter(x => x.t === 'client').every(x => x.done)) { r.phase = 'done'; r.log.push({ k: 'alldone' }); }
 }
 function final(r, f) {
   const c = r.devs[f.owner];
   if (f.tx === 'ARP') c.arp = true;
   if (f.tx === 'DNS') c.webIp = String(f.l7).split('= ')[1];
-  r.log.push('✔ ' + TXD[f.tx].name + ' für ' + c.n + ' abgeschlossen.');
+  r.log.push({ k: 'final', tx: f.tx, dev: c.n });
   advance(r, c);
 }
 function send(r, d, a) {
   const x = expOf(r, d); if (!x) return;
   const { w, e } = x, f = w.mode === 'recv' ? w.f : e.frame;
-  if (w.mode === 'recv' && f.opened < lim(d)) return drop(r, d, f, 'hat den Frame nur bis Schicht ' + f.opened + ' geöffnet und kann ihn nicht verarbeiten');
-  for (const k of e.keys) if (String(get(e.frame, k)) !== String((a.fields || {})[k])) return drop(r, d, f, 'Feld „' + LBL[k] + '“ ist falsch');
+  if (w.mode === 'recv' && f.opened < lim(d)) return drop(r, d, f, { k: 'notOpened', n: f.opened });
+  for (const k of e.keys) if (String(get(e.frame, k)) !== String((a.fields || {})[k])) return drop(r, d, f, { k: 'field', f: k });
   if (a.next !== e.next) {
-    const nm = a.next === 'DROP' ? 'hat den Frame verworfen' : a.next === 'FLOOD' ? 'hat unnötig geflutet' : a.next === 'PROCESS' ? 'hat den Frame selbst verarbeitet statt weiterzuleiten' : 'hat an das falsche Gerät gesendet (' + (r.devs[a.next] ? r.devs[a.next].n : '?') + ')';
-    return drop(r, d, f, nm);
+    const why = a.next === 'DROP' ? { k: 'dropped' } : a.next === 'FLOOD' ? { k: 'flooded' } : a.next === 'PROCESS' ? { k: 'processed' } : { k: 'wrongDev', to: r.devs[a.next] ? r.devs[a.next].n : '?' };
+    return drop(r, d, f, why);
   }
   if (w.mode === 'recv') d.inbox.shift(); else d.todo = null;
   if (e.next === 'PROCESS') return final(r, f);
-  r.log.push('✔ ' + d.n + ': ' + f.tx + ' (Frame ' + (f.leg + 1) + ') → ' + (e.next === 'FLOOD' ? 'alle anderen Ports' : r.devs[e.next].n));
+  r.log.push({ k: 'fwd', dev: d.n, tx: f.tx, leg: f.leg + 1, to: e.next === 'FLOOD' ? 'FLOOD' : r.devs[e.next].n });
   if (e.next === 'FLOOD') { for (const n of nbs(r, d.id)) if (n !== f.from) deliver(r, n, e.frame, d.id); }
   else deliver(r, e.next, e.frame, d.id);
 }
@@ -176,7 +177,7 @@ function start(r, id) {
     d.inbox = []; d.todo = null;
     if (d.t === 'client') Object.assign(d, { ti: 0, done: false, webIp: null, arp: r.level < 3, todo: { tx: list[0], leg: 0 } });
   }
-  r.log = ['Level ' + r.level + ' gestartet. Besetzte Rollen spielt ihr selbst, freie übernimmt der Computer.']; r.errors = []; r.phase = 'play';
+  r.log = [{ k: 'start', level: r.level }]; r.errors = []; r.phase = 'play';
 }
 function again(r, id) { if (isHost(r, id) && r.phase === 'done') { r.phase = 'lobby'; r.log = []; } }
 function open(r, id) {
@@ -184,7 +185,7 @@ function open(r, id) {
   if (r.phase !== 'play' || !d || !d.inbox.length) return;
   const f = d.inbox[0];
   if (f.opened >= 7) return;
-  if (f.opened >= lim(d)) return drop(r, d, f, 'ist ein Gerät der Schicht ' + lim(d) + ' und kann Schicht ' + (f.opened + 1) + ' nicht öffnen');
+  if (f.opened >= lim(d)) return drop(r, d, f, { k: 'tooDeep', lim: lim(d), n: f.opened + 1 });
   f.opened++;
 }
 function act(r, id, a) {
@@ -206,16 +207,16 @@ function tick(r) {   // freie Rollen werden vom Computer korrekt gespielt
 }
 
 // ---------- Sicht für einen Spieler ----------
-function info(r, d) {
+function info(r, d) {   // Zeilen als [Schlüssel, …Werte]; Übersetzung im Browser
   const L = [], R1 = r.devs.R1, R2 = r.devs.R2;
-  if (d.t === 'client') L.push('Meine MAC: ' + d.mac, 'Meine IP: ' + d.ip + ' (Netz 192.168.1.0/24)', 'Mein Quell-Port: ' + d.port, 'Gateway: 192.168.1.1 → MAC ' + (d.arp ? R1.lan.mac : 'unbekannt (erst per ARP erfragen)'), 'DNS-Server: ' + r.devs.DNS.ip, 'www.beispiel.de → ' + (d.webIp || 'noch unbekannt'));
-  else if (d.t === 'switch') { L.push('MAC-Tabelle:'); nbs(r, d.id).forEach((n, i) => L.push(hm(r.devs[n]) + ' → Port ' + (i + 1) + ' (' + r.devs[n].n + ')')); L.push('Broadcast ' + BC + ' → alle Ports'); }
+  if (d.t === 'client') L.push(['myMac', d.mac], ['myIp', d.ip, '192.168.1.0/24'], ['myPort', d.port], ['gw', '192.168.1.1', d.arp ? R1.lan.mac : null], ['dnsSrv', r.devs.DNS.ip], ['webIp', d.webIp]);
+  else if (d.t === 'switch') { L.push(['macTable']); nbs(r, d.id).forEach((n, i) => L.push(['macPort', hm(r.devs[n]), i + 1, r.devs[n].n])); L.push(['bcAll', BC]); }
   else if (d.t === 'router') {
-    L.push('Schnittstelle LAN: ' + d.lan.mac + ' / ' + d.lan.ip, 'Schnittstelle WAN: ' + d.wan.mac + ' / ' + d.wan.ip);
-    if (d.id === 'R1') { L.push('Route 192.168.1.0/24 → direkt (LAN)', 'Route 172.16.0.0/24 → via 10.0.0.2 (WAN)', 'ARP: 10.0.0.2 = ' + R2.wan.mac); Object.values(r.devs).filter(x => x.t === 'client').forEach(c => L.push('ARP: ' + c.ip + ' = ' + c.mac)); }
-    else L.push('Route 172.16.0.0/24 → direkt (LAN)', 'Route 192.168.1.0/24 → via 10.0.0.1 (WAN)', 'ARP: 10.0.0.1 = ' + R1.wan.mac, 'ARP: 172.16.0.53 = ' + r.devs.DNS.mac, 'ARP: 172.16.0.80 = ' + r.devs.WEB.mac);
-    L.push('Beim Weiterleiten: TTL − 1, neue Quell- und Ziel-MAC');
-  } else L.push('Meine MAC: ' + d.mac, 'Meine IP: ' + d.ip, 'Dienst auf Port ' + d.port, 'Gateway: 172.16.0.1 → MAC ' + R2.lan.mac);
+    L.push(['ifLan', d.lan.mac, d.lan.ip], ['ifWan', d.wan.mac, d.wan.ip]);
+    if (d.id === 'R1') { L.push(['routeDirect', '192.168.1.0/24'], ['routeVia', '172.16.0.0/24', '10.0.0.2'], ['arp', '10.0.0.2', R2.wan.mac]); Object.values(r.devs).filter(x => x.t === 'client').forEach(c => L.push(['arp', c.ip, c.mac])); }
+    else L.push(['routeDirect', '172.16.0.0/24'], ['routeVia', '192.168.1.0/24', '10.0.0.1'], ['arp', '10.0.0.1', R1.wan.mac], ['arp', '172.16.0.53', r.devs.DNS.mac], ['arp', '172.16.0.80', r.devs.WEB.mac]);
+    L.push(['fwdRule']);
+  } else L.push(['myMac', d.mac], ['myIp', d.ip, '172.16.0.0/24'], ['svcPort', d.port], ['gw', '172.16.0.1', R2.lan.mac]);
   return L;
 }
 function vf(f, hide, all) {
@@ -224,12 +225,12 @@ function vf(f, hide, all) {
   for (let n = 1; n <= 7; n++) {
     const o = n <= op; let rw = [];
     if (o) {
-      if (n === 1) rw = [['', 'Signal', 'Bits auf dem Kabel']];
+      if (n === 1) rw = [['_signal', '', '_bits']];
       else if (n === 2) rw = rows('l2', f.l2);
-      else if (n === 3) rw = f.l3 ? rows('l3', f.l3) : [['', '', 'kein Header']];
-      else if (n === 4) rw = f.l4 ? rows('l4', f.l4) : [['', '', 'kein Header']];
-      else if (n === 7) rw = [['l7', 'Nutzdaten', f.l7 || 'keine Nutzdaten']];
-      else rw = [['', '', '(in diesem Spiel ohne eigene Daten)']];
+      else if (n === 3) rw = f.l3 ? rows('l3', f.l3) : [['_none', '', '_noHdr']];
+      else if (n === 4) rw = f.l4 ? rows('l4', f.l4) : [['_none', '', '_noHdr']];
+      else if (n === 7) rw = [['l7', '', f.l7 || '_noData']];
+      else rw = [['_none', '', '_noL56']];
       rw = rw.map(([k, l, v]) => [k, l, hide.includes(k) ? '?' : v]);
     }
     out.push({ n, name: LAYER[n - 1], open: o, rows: rw });
@@ -240,13 +241,12 @@ function dview(r, d) {
   const o = { id: d.id, n: d.n, t: d.t, info: info(r, d), queue: d.inbox.length + (d.todo ? 1 : 0), lim: lim(d) };
   const x = expOf(r, d); if (!x) return o;
   o.mode = x.w.mode; o.keys = x.e.keys;
-  if (x.w.mode === 'recv') { o.frame = vf(x.w.f, [], false); o.task = TXD[x.w.f.tx].name + ' – Frame ' + (x.w.f.leg + 1) + '/' + TXD[x.w.f.tx].n; }
-  else { o.frame = vf(x.e.frame, x.e.keys, true); o.task = TXD[d.todo.tx].name + ' – Frame ' + (d.todo.leg + 1) + '/' + TXD[d.todo.tx].n; }
-  o.opts = nbs(r, d.id).map(n => ({ id: n, label: '→ ' + r.devs[n].n }));
+  if (x.w.mode === 'recv') { o.frame = vf(x.w.f, [], false); o.task = { tx: x.w.f.tx, leg: x.w.f.leg + 1, n: TXD[x.w.f.tx].n }; }
+  else { o.frame = vf(x.e.frame, x.e.keys, true); o.task = { tx: d.todo.tx, leg: d.todo.leg + 1, n: TXD[d.todo.tx].n }; }
+  o.opts = nbs(r, d.id).map(n => ({ id: n, dev: r.devs[n].n }));   // Beschriftung macht der Browser
   if (x.w.mode === 'recv') {
-    if (d.t === 'switch') o.opts.push({ id: 'FLOOD', label: '📢 Flooden (alle Ports außer Eingang)' });
-    else o.opts.push({ id: 'PROCESS', label: '✅ Selbst verarbeiten (Anwendung)' });
-    o.opts.push({ id: 'DROP', label: '🗑 Verwerfen' });
+    o.opts.push({ id: d.t === 'switch' ? 'FLOOD' : 'PROCESS' });
+    o.opts.push({ id: 'DROP' });
   }
   return o;
 }
