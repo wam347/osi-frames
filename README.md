@@ -13,6 +13,10 @@ Weitere Schüler werden zusätzliche Clients (bis 14).
 - **Chat** pro Raum.
 - Level 1: Schichten öffnen + Ziel wählen. Level 2: zusätzlich Felder ausfüllen. Level 3: zusätzlich ARP und TCP-Handshake.
 
+## Direkt zu einem Level
+`?level=1`, `?level=2` oder `?level=3` an der Adresse stellt das Level für einen neuen Raum ein. Die Spielleitung kann es in der Lobby ändern.
+So öffnen die Seiten in Heft gleich das passende Level.
+
 ## Start
 - Portainer-Stack aus Git (dieses Repo, Compose-Datei `docker-compose.yml`): baut das Image bei jedem Deploy neu → http://SERVER:3020
 - Docker von Hand: `docker compose up -d --build`

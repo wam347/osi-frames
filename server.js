@@ -8,10 +8,10 @@ const emit = r => r.players.forEach(p => io.to(p.id).emit('state', E.view(r, p.i
 io.on('connection', s => {
   let r = null;
   const run = fn => { if (r) { fn(r); emit(r); } };
-  s.on('join', ({ room, name }) => {
+  s.on('join', ({ room, name, level } = {}) => {
     room = String(room || '').trim().toUpperCase().slice(0, 8); name = String(name || '').trim().slice(0, 20);
     if (!room || !name || r) return;
-    const rm = rooms[room] = rooms[room] || E.createRoom(room);
+    const rm = rooms[room] = rooms[room] || E.createRoom(room, level);   // Level aus der Adresse gilt nur für einen neuen Raum
     if (!E.addPlayer(rm, s.id, name)) return s.emit('err', 'nameTaken');
     r = rm; s.join('room:' + room); s.emit('chatlog', r.chat || []); emit(r);
   });

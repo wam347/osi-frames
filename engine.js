@@ -146,7 +146,7 @@ function send(r, d, a) {
 }
 
 // ---------- Räume & Spieler ----------
-const createRoom = code => ({ code, phase: 'lobby', level: 1, devs: mkDevs(), players: [], log: [], errors: [] });
+const createRoom = (code, level) => ({ code, phase: 'lobby', level: Object.hasOwn(TXS, level) ? Number(level) : 1, devs: mkDevs(), players: [], log: [], errors: [] });
 const isHost = (r, id) => !!r.players[0] && r.players[0].id === id;
 function relDev(r, p) { if (p.dev && p.dev !== 'C1' && isClientId(p.dev)) delete r.devs[p.dev]; p.dev = null; }
 function addPlayer(r, id, name) {

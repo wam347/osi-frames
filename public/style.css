@@ -31,6 +31,7 @@ details summary{cursor:pointer;font-weight:bold}
 .big{width:100%;font-weight:bold}
 .how ol{padding-left:22px;margin:6px 0}.how li{margin:6px 0}
 #login input{width:100%}
+.err{color:#fca5a5;font-weight:bold;margin:6px 0}
 /* Chat */
 #chatbox{background:var(--card);border-radius:12px;padding:12px;display:flex;flex-direction:column;height:min(50vh,420px)}
 @media(min-width:960px){#chatbox{position:sticky;top:70px;height:min(75vh,600px)}}

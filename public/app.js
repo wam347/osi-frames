@@ -5,6 +5,7 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { 
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 let S = null, fv = {}, lastSig = '', lastId = '', joined = null, lexGroup = 'all';
 let mode = store.get('osi-lang') || 'de';
+const startLevel = Number(new URLSearchParams(location.search).get('level')) || undefined;   // z. B. ?level=2 von einer Seite in Heft
 
 // ---------- Sprache ----------
 const langs = () => ({ de: ['de'], en: ['en'], 'de-uk': ['de', 'uk'], 'de-tr': ['de', 'tr'] }[mode] || ['de']);
@@ -54,7 +55,7 @@ function login() {
   $('layout').classList.remove('ingame'); $('chatbox').hidden = true;
   $('top').innerHTML = $('topo').innerHTML = $('log').innerHTML = '';
   $('main').innerHTML = '<div class="card">' + howHTML() + '</div><div class="card" id="login"><input id="nm" maxlength="20"><input id="room" maxlength="8">' +
-    '<button class="big" id="join">' + B(u => u.join) + '</button></div>';
+    '<p class="err" id="joinErr" role="alert" hidden></p><button class="big" id="join">' + B(u => u.join) + '</button></div>';
   $('nm').placeholder = B1(u => u.name); $('room').placeholder = B1(u => u.room);
   $('nm').value = store.get('osi-name') || ''; $('room').value = store.get('osi-room') || '';
   $('room').onkeydown = $('nm').onkeydown = e => { if (e.key === 'Enter') doJoin(); };
@@ -62,7 +63,7 @@ function login() {
 function doJoin() {
   const name = $('nm').value.trim(), room = $('room').value.trim(); if (!name || !room) return;
   store.set('osi-name', name); store.set('osi-room', room);
-  joined = { room, name }; s.emit('join', joined);
+  joined = { room, name, level: startLevel }; s.emit('join', joined);
 }
 
 // ---------- Eingaben ----------
@@ -185,7 +186,8 @@ s.on('chatlog', msgs => { $('chatlist').innerHTML = ''; msgs.forEach(addMsg); })
 s.on('chat', addMsg);
 
 // ---------- Verbindung ----------
-s.on('err', k => alert(B1(u => u[k]) || k));
+// Kein alert(): Im Rahmen (Heft) zeigt der Browser solche Fenster nicht an.
+s.on('err', k => { const el = $('joinErr'); if (!el) return; el.innerHTML = B(u => u[k] || k); el.hidden = false; });
 s.on('state', x => { S = x; render(); });
 s.on('disconnect', () => { S = null; lastSig = ''; login(); });
 s.on('connect', () => { if (joined) s.emit('join', joined); });
