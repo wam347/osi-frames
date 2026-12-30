@@ -7,6 +7,8 @@ for (const lv of [1, 2, 3]) {
   ok(r.phase === 'done', 'Level ' + lv + ' nicht fertig'); ok(r.errors.length === 0, 'Bots machen Fehler: ' + JSON.stringify(r.errors[0]));
   console.log('Level', lv, r.phase, 'Ticks:', n, 'Fehler:', r.errors.length);
 }
+ok(E.createRoom('A', 3).level === 3 && E.createRoom('B', '2').level === 2, 'Startlevel aus der Adresse');
+ok([undefined, 9, 'x', 'toString'].every(l => E.createRoom('C', l).level === 1), 'Unbekanntes Startlevel muss 1 sein');
 // 2) Mensch als Switch 1 + zusätzlicher Client
 const r = E.createRoom('T2'); E.addPlayer(r, 'h', 'Host'); E.addPlayer(r, 's', 'Schueler'); E.addPlayer(r, 'c', 'Extra');
 E.claim(r, 's', 'SW1'); E.claim(r, 'c', 'NEW'); E.setLevel(r, 'h', 3); E.start(r, 'h');
